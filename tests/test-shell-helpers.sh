@@ -1410,7 +1410,7 @@ test_reboot_test_job_count_zero_jobs_reports_cleanly() {
     # `docker` is stubbed directly as a shell function rather than mocked
     # via PATH, matching the transmission_rpc()-stubbing technique used
     # for ebook-pipeline.sh's tests - both real call sites in this section
-    # run the identical `docker exec cron crontab -l` command, so one
+    # run the identical `docker exec cron crontab -l -u cronjob` command, so one
     # consistent stub covers both.
     #
     # The { ...; } 2>&1 group is required, not a trailing `2>&1` line (a
@@ -1432,7 +1432,7 @@ test_reboot_test_job_count_zero_jobs_reports_cleanly() {
             fail() { echo "FAIL: $*"; FAILED=$((FAILED + 1)); }
             warn_check() { echo "WARN: $*"; WARNED=$((WARNED + 1)); }
             docker() {
-                if [ "$1" = "exec" ] && [ "$2" = "cron" ] && [ "$3" = "crontab" ] && [ "$4" = "-l" ]; then
+                if [ "$1" = "exec" ] && [ "$2" = "cron" ] && [ "$3" = "crontab" ] && [ "$4" = "-l" ] && [ "${5:-}" = "-u" ] && [ "${6:-}" = "cronjob" ]; then
                     printf '# only a comment, no real jobs\n'
                     return 0
                 fi
@@ -1470,7 +1470,7 @@ test_reboot_test_job_count_nonzero_jobs_reports_correct_count() {
         fail() { echo "FAIL: $*"; FAILED=$((FAILED + 1)); }
         warn_check() { echo "WARN: $*"; WARNED=$((WARNED + 1)); }
         docker() {
-            if [ "$1" = "exec" ] && [ "$2" = "cron" ] && [ "$3" = "crontab" ] && [ "$4" = "-l" ]; then
+            if [ "$1" = "exec" ] && [ "$2" = "cron" ] && [ "$3" = "crontab" ] && [ "$4" = "-l" ] && [ "${5:-}" = "-u" ] && [ "${6:-}" = "cronjob" ]; then
                 printf '# a comment\n*/30 * * * * /scripts/a.sh\n0 3 * * * /scripts/b.sh\n'
                 return 0
             fi
@@ -1483,6 +1483,44 @@ test_reboot_test_job_count_nonzero_jobs_reports_correct_count() {
         pass "reboot-test.sh's job_count still reports the correct count when real jobs are present"
     else
         fail "reboot-test.sh's job_count still reports the correct count when real jobs are present (output='$output')"
+    fi
+}
+
+test_reboot_test_cron_reads_cronjob_crontab_not_roots() {
+    local snippet output
+    snippet=$(extract_reboot_test_cron_section)
+
+    # Regression for the bug found live 2026-12-13: the check read root's
+    # crontab (`crontab -l` with no -u), which in the Alpine cron image holds
+    # five default `run-parts /etc/periodic/...` lines and none of ours. It
+    # reported "Cron has 5 scheduled job(s)" and would have passed even with
+    # /etc/crontabs/cronjob empty. The mock serves exactly that: root's
+    # crontab has the Alpine defaults, cronjob's has no real jobs, so the
+    # check must FAIL.
+    output=$(
+        set -euo pipefail
+        PASSED=0 FAILED=0 WARNED=0
+        GREEN='' RED='' YELLOW='' NC=''
+        pass() { echo "PASS: $*"; PASSED=$((PASSED + 1)); }
+        fail() { echo "FAIL: $*"; FAILED=$((FAILED + 1)); }
+        warn_check() { echo "WARN: $*"; WARNED=$((WARNED + 1)); }
+        docker() {
+            [ "$1" = "exec" ] && [ "$2" = "cron" ] && [ "$3" = "crontab" ] && [ "$4" = "-l" ] || return 1
+            if [ "${5:-}" = "-u" ] && [ "${6:-}" = "cronjob" ]; then
+                printf '# cronjob crontab, no real jobs\n'
+            else
+                printf '*/15\t*\t*\t*\t*\trun-parts /etc/periodic/15min\n0\t*\t*\t*\t*\trun-parts /etc/periodic/hourly\n0\t2\t*\t*\t*\trun-parts /etc/periodic/daily\n0\t3\t*\t*\t6\trun-parts /etc/periodic/weekly\n0\t5\t1\t*\t*\trun-parts /etc/periodic/monthly\n'
+            fi
+            return 0
+        }
+        eval "$snippet"
+    )
+
+    if echo "$output" | grep -q "FAIL: Cron has no scheduled jobs" \
+        && ! echo "$output" | grep -q "PASS: Cron has"; then
+        pass "reboot-test.sh counts the cronjob user's crontab, not root's Alpine run-parts defaults"
+    else
+        fail "reboot-test.sh counts the cronjob user's crontab, not root's Alpine run-parts defaults (output='$output')"
     fi
 }
 
@@ -2210,6 +2248,7 @@ test_fetch_completed_torrents_mv_failure_is_reported_not_silently_successful
 test_fetch_completed_torrents_failure_does_not_abort_caller
 test_reboot_test_job_count_zero_jobs_reports_cleanly
 test_reboot_test_job_count_nonzero_jobs_reports_correct_count
+test_reboot_test_cron_reads_cronjob_crontab_not_roots
 test_reboot_test_cron_unreadable_reports_cannot_read
 test_reboot_test_cron_reads_crontab_exactly_once
 test_count_encrypted_backups_empty_dir_returns_zero
