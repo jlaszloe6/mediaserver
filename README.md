@@ -49,7 +49,7 @@ Music and audiobooks are separate, simpler pipelines — see [Music & Audiobooks
 | **Lidarr** | Music acquisition | LAN (`:8686`) |
 | **Navidrome** | Music server (Subsonic/OpenSubsonic API) | LAN (`:4533`) + Caddy |
 | **Audiobookshelf** | Audiobook server | LAN (`:13378`) + Caddy |
-| **Pinchflat-NGX** | YouTube channel/playlist downloader into a Jellyfin library (pilot) | LAN (`:8945`), Basic Auth |
+| **Pinchflat-NGX** | YouTube channel/playlist downloader into a Jellyfin library | LAN (`:8945`), Basic Auth |
 | **Statuspage** | Health dashboard, guest onboarding, alerts | Internal only + Caddy |
 | **Caddy** | Reverse proxy, TLS, GeoIP filter | **Public** (`:443`) |
 | **DuckDNS** | Dynamic DNS updater | Internal only |
