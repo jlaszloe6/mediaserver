@@ -155,7 +155,9 @@ services:
       - ./config/bazarr:/config
       # Must match Sonarr/Radarr (${MEDIA_ROOT}:/data) so episode paths map 1:1
       - ${MEDIA_ROOT}:/data
-    mem_limit: 512m
+    # 512m was hit routinely (memory.events max=67711 over 33 days, peak at
+    # the limit, ~140MiB pushed to swap) - ffsubsync audio sync is the spike
+    mem_limit: 768m
     restart: unless-stopped
     logging: *default-logging
     security_opt:
