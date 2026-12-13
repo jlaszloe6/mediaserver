@@ -1,5 +1,6 @@
-# debian bookworm-slim
-FROM debian@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+# debian trixie-slim (13) - Calibre >= 9.20 needs glibc >= 2.38 and
+# libstdc++ GLIBCXX_3.4.32 (GCC 13.2); bookworm only has glibc 2.36 / GCC 12
+FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # Non-root user for actual job execution (this container parses untrusted
 # downloaded file content through Calibre - jobs should not run as root).
@@ -53,7 +54,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # can silently stop building. The installer's own signature check
     # already guarantees whatever version it does fetch is authentic.
     && curl -fsSL https://download.calibre-ebook.com/linux-installer.sh -o /tmp/calibre-installer.sh \
-    && echo "f6a5b98416e6b7c66cb097093ae0578516ed33692a0d0506c122818bde232870  /tmp/calibre-installer.sh" | sha256sum -c - \
+    && echo "8d35dcca806a80aa4bdfc69ddb151c5d0f277ad9aefb80e9941fae2f287d9bc4  /tmp/calibre-installer.sh" | sha256sum -c - \
     && bash /tmp/calibre-installer.sh \
     && rm -f /tmp/calibre-installer.sh \
     && rm -rf /var/lib/apt/lists/* \
