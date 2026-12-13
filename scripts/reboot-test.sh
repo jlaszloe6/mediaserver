@@ -236,7 +236,13 @@ echo "[Cron Jobs]"
 # jobs". Using the capture itself as the if-condition is exempt from
 # set -e (an if-condition, one of the standard exemptions) and preserves
 # the exact same branching as before with no redundant second read.
-if crontab_content=$(docker exec cron crontab -l 2>/dev/null); then
+#
+# `-u cronjob` is required: every job lives in /etc/crontabs/cronjob
+# (cron/Dockerfile). A bare `crontab -l` runs as root inside the
+# container and reads root's crontab instead, which only holds Alpine's
+# five default `run-parts /etc/periodic/...` lines - so this check used
+# to report "5 scheduled job(s)" and pass even with no real jobs at all.
+if crontab_content=$(docker exec cron crontab -l -u cronjob 2>/dev/null); then
     # `grep -c` prints the count correctly even on zero matches, but still
     # exits 1 in that case (its normal "no match" status, not a real
     # failure) - `|| echo 0` looked like a safe fallback but actually
