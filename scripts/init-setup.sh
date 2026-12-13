@@ -937,7 +937,7 @@ echo ""
 log_info "=== Setting up guest media directories ==="
 
 MEDIA_ROOT="${MEDIA_ROOT:-/mnt/mediaserver}"
-for dir in "$MEDIA_ROOT/media/movies-guests" "$MEDIA_ROOT/media/tv-guests"; do
+for dir in "$MEDIA_ROOT/media/movies-guests" "$MEDIA_ROOT/media/tv-guests" "$MEDIA_ROOT/media/youtube"; do
     if [ ! -d "$dir" ]; then
         if $DRY_RUN; then
             log_info "[DRY RUN] Would create $dir"
@@ -948,6 +948,21 @@ for dir in "$MEDIA_ROOT/media/movies-guests" "$MEDIA_ROOT/media/tv-guests"; do
         log_ok "$dir already exists"
     fi
 done
+
+# Jellyfin refuses to scan a library root that is completely empty ("Library
+# folder ... is inaccessible or empty, skipping" - a guard against wiping a
+# library when its disk isn't mounted). Deleting the last YouTube channel in
+# Pinchflat-NGX would otherwise leave its stale items in Jellyfin forever.
+# A hidden marker on the media disk keeps /youtube non-empty and still keeps
+# that guard working: with the disk unmounted the marker is gone too.
+if [ ! -e "$MEDIA_ROOT/media/youtube/.keep" ]; then
+    if $DRY_RUN; then
+        log_info "[DRY RUN] Would create $MEDIA_ROOT/media/youtube/.keep"
+    else
+        : > "$MEDIA_ROOT/media/youtube/.keep" && log_ok "Created $MEDIA_ROOT/media/youtube/.keep" \
+            || log_err "Failed to create $MEDIA_ROOT/media/youtube/.keep"
+    fi
+fi
 
 # Create Jellyfin guest libraries (requires JELLYFIN_API_KEY)
 JELLYFIN_KEY="${JELLYFIN_API_KEY:-}"
