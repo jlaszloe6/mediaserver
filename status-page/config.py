@@ -23,6 +23,7 @@ BAZARR_URL = "http://bazarr:6767"
 LIDARR_URL = "http://lidarr:8686"
 NAVIDROME_URL = "http://navidrome:4533"
 AUDIOBOOKSHELF_URL = "http://audiobookshelf:13378"
+PINCHFLAT_URL = "http://pinchflat-ngx:8945"
 AUDIOBOOKSHELF_KEY = os.environ.get("AUDIOBOOKSHELF_API_KEY", "")
 
 # Cloudflare Turnstile

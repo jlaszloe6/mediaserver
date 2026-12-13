@@ -57,6 +57,17 @@ log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"
 }
 
+# Emits one compact JSON object per item, skipping anything under Jellyfin's
+# /youtube library (Pinchflat-NGX downloads). Those have no TMDB/TVDB ids,
+# and the series branch below falls back to an exact title match against
+# Sonarr - so a YouTube channel that happens to share a Sonarr series' name
+# could otherwise get that unrelated series deleted with an import
+# exclusion. YouTube media isn't Sonarr/Radarr's to clean up at all.
+# Needs `Fields=Path` on the request; an item without a Path is kept as before.
+library_items() {
+    jq -c '.Items[] | select((.Path // "") | test("^/youtube(/|$)") | not)'
+}
+
 if [ -z "$JELLYFIN_KEY" ]; then
     log "ERROR: JELLYFIN_API_KEY not set"
     exit 1
@@ -91,7 +102,7 @@ for user_id in $user_ids; do
 
     # Get played movies for this user
     played_movies=$(curl -sf $HEADERS \
-        "$JELLYFIN_URL/Users/$user_id/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Movie&Fields=ProviderIds" 2>/dev/null) || continue
+        "$JELLYFIN_URL/Users/$user_id/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Movie&Fields=ProviderIds,Path" 2>/dev/null) || continue
 
     while IFS= read -r item; do
         [ -z "$item" ] && continue
@@ -133,7 +144,7 @@ for user_id in $user_ids; do
             log "  ERROR: Failed to remove movie '$title' (HTTP $del_code)"
             ERRORS=$((ERRORS + 1))
         fi
-    done < <(echo "$played_movies" | jq -c '.Items[]' 2>/dev/null)
+    done < <(echo "$played_movies" | library_items 2>/dev/null)
 done
 
 log "  Movies removed: $REMOVED_MOVIES"
@@ -235,7 +246,7 @@ for user_id in $user_ids; do
 
     # Get played series for this user
     played_series=$(curl -sf $HEADERS \
-        "$JELLYFIN_URL/Users/$user_id/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Series&Fields=ProviderIds" 2>/dev/null) || continue
+        "$JELLYFIN_URL/Users/$user_id/Items?IsPlayed=true&Recursive=true&IncludeItemTypes=Series&Fields=ProviderIds,Path" 2>/dev/null) || continue
 
     while IFS= read -r item; do
         [ -z "$item" ] && continue
@@ -314,7 +325,7 @@ for user_id in $user_ids; do
             log "  ERROR: Failed to remove series '$title' (HTTP $del_code)"
             ERRORS=$((ERRORS + 1))
         fi
-    done < <(echo "$played_series" | jq -c '.Items[]' 2>/dev/null)
+    done < <(echo "$played_series" | library_items 2>/dev/null)
 done
 
 log "  Series removed: $REMOVED_SERIES"

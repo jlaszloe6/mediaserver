@@ -1002,8 +1002,37 @@ if [ -n "$JELLYFIN_KEY" ]; then
     else
         log_ok "Jellyfin 'Guest TV Shows' library already exists"
     fi
+
+    # YouTube library (Pinchflat-NGX downloads, mounted read-only at /youtube).
+    # Metadata comes only from the NFO/images Pinchflat-NGX writes next to each
+    # video: internet fetchers are disabled for every type, or Jellyfin would
+    # match channel names against TVDB/TMDB and relabel them as unrelated
+    # shows. Guests never see it - their users have EnableAllFolders=false
+    # with an explicit EnabledFolders list. The directory itself is created
+    # (and chowned to PUID:PGID) by the pinchflat-ngx container on start.
+    if ! echo "$existing_libs" | jq -e '.[] | select(.Name=="YouTube")' >/dev/null 2>&1; then
+        if $DRY_RUN; then
+            log_info "[DRY RUN] Would create Jellyfin 'YouTube' library"
+        else
+            resp_code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $JHEADERS \
+                "$JELLYFIN_URL/Library/VirtualFolders?name=YouTube&collectionType=tvshows&refreshLibrary=false" \
+                -H "Content-Type: application/json" \
+                -d '{"LibraryOptions":{"EnableInternetProviders":false,"SaveLocalMetadata":false,"EnableRealtimeMonitor":false,"EnableTrickplayImageExtraction":false,"ExtractTrickplayImagesDuringLibraryScan":false,"TypeOptions":[{"Type":"Series","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Season","MetadataFetchers":[],"ImageFetchers":[]},{"Type":"Episode","MetadataFetchers":[],"ImageFetchers":[]}]}}')
+            if [ "$resp_code" = "200" ] || [ "$resp_code" = "204" ]; then
+                curl -s -o /dev/null -X POST $JHEADERS \
+                    "$JELLYFIN_URL/Library/VirtualFolders/Paths?refreshLibrary=false" \
+                    -H "Content-Type: application/json" \
+                    -d '{"Name":"YouTube","PathInfo":{"Path":"/youtube"}}'
+                log_ok "Created Jellyfin 'YouTube' library (/youtube, NFO-only metadata)"
+            else
+                log_err "Failed to create YouTube library (HTTP $resp_code)"
+            fi
+        fi
+    else
+        log_ok "Jellyfin 'YouTube' library already exists"
+    fi
 else
-    log_warn "JELLYFIN_API_KEY not set — skipping guest library creation"
+    log_warn "JELLYFIN_API_KEY not set — skipping guest and YouTube library creation"
 fi
 
 # --- Section 11: Summary ---

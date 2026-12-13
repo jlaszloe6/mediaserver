@@ -97,7 +97,7 @@ echo ""
 # --- 3. Container status ---
 
 echo "[Containers]"
-EXPECTED_CONTAINERS="jellyfin transmission sonarr radarr prowlarr bazarr lidarr navidrome audiobookshelf seerr caddy duckdns statuspage cron ebook-pipeline"
+EXPECTED_CONTAINERS="jellyfin transmission sonarr radarr prowlarr bazarr lidarr navidrome audiobookshelf pinchflat-ngx seerr caddy duckdns statuspage cron ebook-pipeline"
 
 for container in $EXPECTED_CONTAINERS; do
     # `status=$(cmd) || status=fallback`, NOT `status=$(cmd || echo fallback)`:
@@ -156,6 +156,7 @@ check_docker_health "Bazarr"         "bazarr"
 check_docker_health "Lidarr"         "lidarr"
 check_docker_health "Navidrome"      "navidrome"
 check_docker_health "Audiobookshelf" "audiobookshelf"
+check_docker_health "Pinchflat-NGX"  "pinchflat-ngx"
 check_docker_health "Transmission"   "transmission"
 check_docker_health "Seerr"          "seerr"
 check_docker_health "Caddy"          "caddy"

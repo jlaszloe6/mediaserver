@@ -42,7 +42,11 @@ jobs:
       - name: Validate docker-compose.yml
         run: |
           cp .env.example .env
-          docker compose config --quiet
+          # .env.example leaves the required Pinchflat-NGX credentials empty
+          # on purpose (no shipped default password); shell env overrides
+          # .env, so dummy values here only satisfy compose's ${VAR:?} check
+          PINCHFLAT_BASIC_AUTH_USERNAME=ci PINCHFLAT_BASIC_AUTH_PASSWORD=ci \
+            docker compose config --quiet
           rm -f .env
 
   deploy:
