@@ -6,12 +6,12 @@ Docker Compose stack running on the server (`$SERVER_IP`). Runtime directory: `/
 
 ## Stack
 
-Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy, DuckDNS, Cron, Statuspage
+Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy, DuckDNS, Cron, Statuspage, Pinchflat-NGX (YouTube, pilot)
 
 ### Networking
 - Custom bridge network `mediaserver` for all services
 - All inter-container communication via Docker service names: `jellyfin`, `sonarr`, `radarr`, `prowlarr`, `transmission`, `seerr`, `caddy`, `statuspage`
-- Only published ports: Caddy 443 (HTTPS), Jellyfin 8096, Lidarr 8686, Navidrome 4533, Audiobookshelf 13378, Seerr 5055, Statuspage 8080 (all LAN-only, bound to `$SERVER_IP`), Transmission 51413 TCP+UDP (torrent peers, deliberately internet-facing)
+- Only published ports: Caddy 443 (HTTPS), Jellyfin 8096, Lidarr 8686, Navidrome 4533, Audiobookshelf 13378, Seerr 5055, Statuspage 8080, Pinchflat-NGX 8945 (all LAN-only, bound to `$SERVER_IP`), Transmission 51413 TCP+UDP (torrent peers, deliberately internet-facing)
 - LAN clients access Jellyfin directly via `http://SERVER_IP:8096`, remote access via DuckDNS domain through Caddy
 
 ### Storage & Boot
@@ -38,7 +38,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Custom build with duckdns DNS plugin + maxmind GeoIP plugin
 - Caddyfile uses env vars: `$CADDY_DOMAIN_JELLYFIN`, `$CADDY_DOMAIN_SEERR`, `$CADDY_DOMAIN_STATUS`, `$CADDY_DOMAIN_NAVIDROME`, `$CADDY_DOMAIN_AUDIOBOOKSHELF`
 - Reverse proxies to Docker service names on bridge network (jellyfin:8096, seerr:5055, statuspage:8080, navidrome:4533, audiobookshelf:13378)
-- Lidarr/Sonarr/Radarr/Prowlarr are intentionally NOT proxied — admin UIs stay LAN-only (Lidarr in particular has no built-in auth enabled)
+- Lidarr/Sonarr/Radarr/Prowlarr/Pinchflat-NGX are intentionally NOT proxied — admin UIs stay LAN-only (Lidarr in particular has no built-in auth enabled)
 - GeoIP country filter via MaxMind GeoLite2-Country (allowed countries configurable), LAN IPs pass through — one deliberate exception: Audiobookshelf's `/feed/*` and `/audiobookshelf/feed/*` (public podcast RSS feed, canonical + compatibility form) bypass this on that same vhost, see Podcasts below
 - TLS via Let's Encrypt DNS-01 challenge (auto-renewal)
 - Build requires `network: host` in compose (IPv6 unreachable in default bridge)
@@ -46,7 +46,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 
 ## Jellyfin
 - Image: `lscr.io/linuxserver/jellyfin:latest` (supports PUID/PGID)
-- Libraries: TV Shows `/tv`, Movies `/movies`
+- Libraries: TV Shows `/tv`, Movies `/movies`, YouTube `/youtube` (read-only mount of Pinchflat-NGX downloads, see YouTube below)
 - V4L2 hardware transcoding available on ARM, Intel QuickSync on x86
 
 ## Prowlarr Indexers
@@ -123,6 +123,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Removes from Sonarr/Radarr if watched 30+ days ago (with import exclusion)
 - Matches by TMDB ID (movies) and TVDB ID (series)
 - Series only qualify once every episode in Jellyfin is played. An **ended** series (Sonarr `status`) is removed outright as above; a **still-running** one (`continuing`/`upcoming`) only has its episode files deleted (`DELETE /api/v3/episodefile/bulk`) and those episodes unmonitored, while the series stays in Sonarr, monitored (`monitorNewItems: all`), so the next season still gets grabbed. Found 2026-11-10: Dutton Ranch and Wild Cherry (continuing, only S1 out) had been removed with an import list exclusion
+- Items under `/youtube` are skipped entirely (`library_items()`, needs `Fields=Path` on the request): they have no TMDB/TVDB ids, and the series branch falls back to an exact title match against Sonarr, so a watched YouTube channel sharing a Sonarr series' name would otherwise delete that unrelated series with an import exclusion
 - Coordination with `jellyfin-cleanup.sh`: an emptied-but-monitored series is exactly what its "deleted from Jellyfin" rule (`sizeOnDisk` 0 + monitored + was >0) looks for, and both run at 03:00. So watched-cleanup writes the series id to `/var/tmp/mediaserver-cleanup/watched-cleared-series.json` (shared `cron-state` volume, 7-day TTL) **before** deleting any file, and jellyfin-cleanup reads it at decision time and skips those ids. If the mark can't be written, nothing is deleted
 
 ## Jellyfin Library Scan Stalls
@@ -179,6 +180,21 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Verified live with a temporary real share: from HU/LAN, the flow works exactly as designed — visiting `/public/share/<slug>` sets an httpOnly `share_session_id` cookie (30-day), and that cookie is required for the track/cover/download routes (they 404 with "Share session not set" without it, by design, not a bug). Audio track requests honor Range and return `206 Partial Content`; from outside HU/LAN, the same share URL returns `403`
 - Don't add a Caddy exception for `/share/*` or `/public/share/*` unless explicitly requested — the current design is deliberate: Media Item Shares are for sharing with people already inside the allowed geo/LAN, not the general public
 
+## YouTube (Pinchflat-NGX)
+- Pilot since 2026-12-13: `pinchflat-ngx` downloads YouTube channels/playlists/videos into `${MEDIA_ROOT}/media/youtube`, which Jellyfin mounts read-only at `/youtube` as a "YouTube" Shows library (channel = series, year = season)
+- Chosen over upstream `kieraneglin/pinchflat`: upstream stalled (last push 2025-12, 220+ open issues) and NGX 2026.11.3's release notes list 14 published CVEs in upstream's Phoenix/LiveView/Plug/db_connection/idna deps, all fixed in NGX. NGX is a young fork (~350 stars), so it stays a pilot until the manual acceptance checks pass (playlist/channel follow, Direct Play on TV/mobile, SponsorBlock A/V sync - upstream issue #467 - restart recovery, 72h stability). Tube Archivist is the fallback alternative
+- Image pinned by digest with a version comment, same as everything else (no Renovate here). It bakes in a yt-dlp build and self-updates yt-dlp on start; a YouTube-side breakage is fixed by a newer yt-dlp, not necessarily a new image
+- **LAN-only, Basic Auth required**: `${SERVER_IP}:8945`, not proxied by Caddy (same policy as Sonarr/Radarr/Lidarr). `BASIC_AUTH_USERNAME`/`PASSWORD` come from `PINCHFLAT_BASIC_AUTH_*` in `.env` via `${VAR:?}` - with neither set NGX runs fully unauthenticated, so compose refuses to start the stack instead. `/healthcheck` stays public (used by Docker, statuspage, reboot-test)
+- Runs as `PUID:PGID`: starts as root, chowns `/config`, `/downloads` and `/staging` (Docker-created bind dirs included), then permanently drops privileges before migrations and the app - verified to work with `no-new-privileges`
+- `DOWNLOAD_STAGING_PATH=/staging` (`${MEDIA_ROOT}/youtube-staging`): each download finishes there and moves into the library only when complete, so `jellyfin-scan.sh`'s 1-minute scans never index a half-written file
+- NGX's own "Jellyfin refresh" integration stays **off**: it can only request a full server-wide library refresh, and `jellyfin-scan.sh` already scans every minute
+- Media profile (configured in the UI, runtime state in `config/pinchflat-ngx`, not in the repo): "Media Center (Plex, Jellyfin, Kodi)" preset with NFO + images, max 1080p, mp4. H.264/AAC preference (Direct Play without transcoding) is a yt-dlp format-sort option in `config/pinchflat-ngx/extras/yt-dlp-configs/`, not a profile field
+- **No automatic deletion** (retention off, deliberate for the pilot). `pipeline-monitor.sh`'s `check_youtube_storage` alerts when the YouTube folder exceeds `YOUTUBE_MAX_GB` (default 100) or the media SSD drops below `MEDIA_MIN_FREE_GB` free (default 50). The alert text contains no measured numbers on purpose - the monitor dedupes by hashing the alert text
+- Not touched by the Sonarr/Radarr automations: `jellyfin-cleanup.sh`, `subtitle-*.sh` and `transmission-cleanup.sh` all work from Sonarr/Radarr data; `jellyfin-watched-cleanup.sh` explicitly skips `/youtube` (see Jellyfin Watched Cleanup)
+- Backup: `backup.sh` takes a `sqlite3 .backup` of `pinchflat-ngx/db/pinchflat.db` (WAL mode); `.secret_key_base` (session signing key, generated on first start) rides along in the config tar. Re-check the size of `config/pinchflat-ngx/metadata` once real channels are followed - if large, exclude it (regenerable)
+- Trivy scan of the pinned image (2026-12-13): 102 HIGH/CRITICAL, 90 of them unfixed Debian trixie base packages, 11 fixable OS packages (image slightly behind on e.g. glibc), 1 Python setuptools; the one CRITICAL is `openssh-client` (client side, nothing in the container exposes SSH). No findings in the app's own Elixir/Hex deps
+- Fresh installs: `init-setup.sh` creates the Jellyfin "YouTube" library with every internet metadata fetcher disabled (NFO-only), or Jellyfin would match channel names against TVDB/TMDB and relabel them as unrelated shows
+
 ## Status Page
 - Flask + SQLite, bridge network (port 8080), magic link auth
 - Modular structure: `app.py` (init) → `config.py`, `db.py`, `auth.py`, `services/*`, `routes/*`
@@ -188,7 +204,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Unlike Jellyfin/Seerr/etc., LAN access normally goes through Caddy + the public DuckDNS domain (`$CADDY_DOMAIN_STATUS`), same as remote access, since statuspage itself has no LAN-direct port. On this network specifically, that path doesn't work: the router's own admin UI answers on port 443 for LAN-sourced requests to its own WAN IP instead of hairpin-NATing them back to Caddy (confirmed live 2026-09-19 - the response body was the router's "KAON Broadband CPE" login page, not statuspage)
 - Fix: statuspage also publishes `${SERVER_IP}:8080` directly (LAN-only, bypasses Caddy entirely, mirrors Jellyfin/Seerr/etc.'s LAN-port pattern) - reach it at `http://SERVER_IP:8080` from the LAN. Plain HTTP, not HTTPS via a self-signed cert: confirmed live that Caddy can't present ANY certificate for a bare-IP connection with no SNI (browsers/curl never send SNI for a literal IP, per RFC 6066 - tried `tls internal`, a static cert file, and Caddy's `default_sni` option, all failed identically, including on the *existing* port 443 when accessed via bare IP - a fundamental limitation of SNI-based automatic HTTPS with multiple named sites sharing one Caddy instance, not something fixable in this Caddyfile)
 - Because this LAN path is plain HTTP, the login session cookie can't be Secure-flagged (a Secure cookie is never stored by the browser over plain HTTP) - traded off deliberately; the cookie still travels encrypted on the remote/public path through Caddy, this only affects the LAN-only direct path
-- Dashboard: service health (**+ Prowlarr indexer status, Bazarr/Lidarr/Navidrome/Audiobookshelf pings**, see below), **automation health** (see below), library stats (**+ disk space, missing counts, Audiobookshelf library counts, Seerr requests awaiting availability**, see below), active downloads, **stuck downloads** (see below), **upcoming releases** (see below), **now playing** (see below), recent activity (local time, readable labels)
+- Dashboard: service health (**+ Prowlarr indexer status, Bazarr/Lidarr/Navidrome/Audiobookshelf/Pinchflat-NGX pings**, see below), **automation health** (see below), library stats (**+ disk space, missing counts, Audiobookshelf library counts, Seerr requests awaiting availability**, see below), active downloads, **stuck downloads** (see below), **upcoming releases** (see below), **now playing** (see below), recent activity (local time, readable labels)
 - Disk space, Prowlarr indexer status, missing counts, upcoming releases (`routes/dashboard.py`): all read via existing Sonarr/Radarr/Prowlarr APIs, no new filesystem mounts. Disk space reads Sonarr's own `/api/v3/diskspace` response's `/data` entry (the shared `${MEDIA_ROOT}:/data` mount) rather than giving statuspage its own statvfs-capable mount into the media root - Sonarr already reports this for its own UI. Indexer status uses Prowlarr's `/api/v1/indexerstatus` (auto-disabled only, e.g. Cloudflare failures) never a manual `enable=false` on `/api/v1/indexer` - this project deliberately keeps EZTV/1337x permanently disabled by hand (see Prowlarr Indexers below), and that must never show up here as a "problem". Missing counts and upcoming releases are pure visibility - both apps already search for these on their own schedule; nothing here triggers anything
 - Automation health (`services/automation.py`): shows each cron job's log mtime against its expected cadence (STALE if not updated within ~2x cadence), plus backup.sh's last-run outcome parsed from backup.log. Deliberately reads the cron container's own log mtimes rather than having jobs self-report a separate status file - if cron itself goes down (happened for ~26h during this project's SSD migration, completely undetected), every log simply stops updating, which this catches directly; a self-reported "I'm fine" file would go equally silent right along with it. Needs read-only access to the `cron-logs` named volume (docker-compose.yml), a second cross-container mount alongside the ebook-upload folder (routes/ebooks.py). `log-rotate.sh` had to be fixed to always log a summary line (not just on an actual rotation), or a quiet day would show it as STALE despite running fine
 - Stuck downloads (`routes/dashboard.py`'s `fetch_stuck_downloads`): flags a Transmission torrent that finished 2+ hours ago but has no matching Sonarr/Radarr `downloadFolderImported` history event - the exact failure mode found live with Blue Lights/Last Seen (Sonarr's own queue had already dropped them; nothing else showed they were just sitting unimported). Looks up each candidate via `/api/v3/history?downloadId=<torrent hash, uppercased>`, scoped to Sonarr/Radarr downloads only by `downloadDir` (`tv-sonarr`/`radarr`) - ebook torrents are out of scope, `ebook-pipeline.sh` has its own idempotency tracking. Fails safe: an API error while checking is treated as "unknown", never as "confirmed stuck"
@@ -222,7 +238,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Backups stored on NAS at `$BACKUP_DIR` (default: `$MEDIA_ROOT/backups`)
 - Retention: `$BACKUP_RETENTION_DAYS` (default: 14)
 - SQLite safe snapshots via `sqlite3 .backup` on mounted config files (no Docker socket needed)
-- Services backed up: Sonarr, Radarr, Prowlarr, Jellyfin, Statuspage
+- Services backed up: Sonarr, Radarr, Prowlarr, Jellyfin, Statuspage, Pinchflat-NGX (SQLite snapshots; every other service config rides along in the whole-`./config` tar)
 - Jellyfin transcodes/cache excluded (regenerable)
 - Caddy TLS state (`caddy/data/caddy`: certs, keys, ACME account) excluded too - Caddy writes it as root with 0600, so the `cronjob` user could only read part of it (caused a daily "tar had warnings" until 2026-11-09); on restore Caddy re-issues every cert via DNS-01 by itself. tar's stderr is now logged with the warning instead of discarded
 - `.env` file included in every backup

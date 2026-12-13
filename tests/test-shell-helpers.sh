@@ -2094,6 +2094,108 @@ test_watched_cleanup_mark_prunes_expired_entries() {
     rm -rf "$tmp"
 }
 
+# Pinchflat-NGX (2026-12-13): YouTube downloads show up in Jellyfin as a
+# /youtube "Shows" library with no TMDB/TVDB ids. The series branch of
+# jellyfin-watched-cleanup.sh falls back to an exact title match against
+# Sonarr, so a fully watched YouTube channel that shares a Sonarr series'
+# name would get that unrelated series deleted with an import exclusion.
+# library_items() must drop everything under /youtube before matching.
+test_watched_cleanup_library_items_skips_youtube_library() {
+    local func_src result
+    func_src=$(extract_bash_function "library_items" "$REPO_ROOT/scripts/jellyfin-watched-cleanup.sh")
+
+    result=$(
+        eval "$func_src"
+        printf '%s' '{"Items":[
+            {"Name":"Shark Tank","Path":"/tv/Shark Tank"},
+            {"Name":"Shark Tank","Path":"/youtube/Shark Tank"},
+            {"Name":"Root","Path":"/youtube"},
+            {"Name":"Lookalike","Path":"/youtubers/Lookalike"},
+            {"Name":"NoPath"}
+        ]}' | library_items | jq -r '.Path // "none"' | tr '\n' ' '
+    )
+
+    if [ "$result" = "/tv/Shark Tank /youtubers/Lookalike none " ]; then
+        pass "watched-cleanup's library_items drops /youtube items, keeps /tv, look-alike paths and path-less items"
+    else
+        fail "watched-cleanup's library_items drops /youtube items, keeps /tv, look-alike paths and path-less items (got '$result')"
+    fi
+}
+
+test_watched_cleanup_uses_library_items_with_path_field() {
+    local script="$REPO_ROOT/scripts/jellyfin-watched-cleanup.sh"
+    # The filter only works if both loops actually go through it and the
+    # requests ask Jellyfin for Path - otherwise .Path is always null and
+    # every YouTube item silently passes through again.
+    if [ "$(grep -c 'done < <(echo "$played_\(movies\|series\)" | library_items' "$script")" -eq 2 ] \
+        && [ "$(grep -c "IncludeItemTypes=\(Movie\|Series\)&Fields=ProviderIds,Path" "$script")" -eq 2 ] \
+        && ! grep -q "jq -c '.Items\[\]'" "$script"; then
+        pass "watched-cleanup feeds both played loops through library_items and requests Fields=Path"
+    else
+        fail "watched-cleanup feeds both played loops through library_items and requests Fields=Path"
+    fi
+}
+
+# pipeline-monitor.sh check_youtube_storage (Pinchflat-NGX pilot, retention
+# off). du/df are stubbed as shell functions; sizes are in KB like the real
+# `du -sk` / `df -Pk` output. Runs the real function body out of the script.
+run_youtube_storage_check() {
+    # STUB_* names, not used_kb/free_kb: check_youtube_storage declares
+    # `local used_kb`/`local free_kb` itself, and bash's dynamic scoping
+    # would make the stubs below see those (empty) locals instead.
+    local STUB_USED_KB="$1" STUB_FREE_KB="$2" dir_exists="$3" max_gb="${4:-100}"
+    local func_src tmp
+    func_src=$(extract_bash_function "check_youtube_storage" "$REPO_ROOT/scripts/pipeline-monitor.sh")
+    tmp=$(mktemp -d)
+    [ "$dir_exists" = yes ] && mkdir -p "$tmp/youtube"
+    (
+        set -euo pipefail
+        ALERT_MESSAGES="" ISSUES=0
+        log() { echo "LOG: $*"; }
+        alert() { ALERT_MESSAGES="${ALERT_MESSAGES}${1};"; ISSUES=$((ISSUES + 1)); }
+        timeout() { shift; "$@"; }
+        du() { printf '%s\t%s\n' "$STUB_USED_KB" "${@: -1}"; }
+        df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/sdb1 960000000 600000000 %s 66%% /mnt\n' "$STUB_FREE_KB"; }
+        YOUTUBE_DIR="$tmp/youtube" MEDIA_MOUNT="$tmp" YOUTUBE_MAX_GB="$max_gb" MEDIA_MIN_FREE_GB=50
+        eval "$func_src"
+        check_youtube_storage >/dev/null
+        echo "ISSUES=$ISSUES MSG=$ALERT_MESSAGES"
+    )
+    rm -rf "$tmp"
+}
+
+test_pipeline_monitor_youtube_storage_thresholds() {
+    local gb=1048576 ok=true out
+    out=$(run_youtube_storage_check $((20 * gb)) $((300 * gb)) yes)
+    [[ "$out" == "ISSUES=0 MSG=" ]] || { ok=false; echo "  under limits: $out"; }
+    out=$(run_youtube_storage_check $((101 * gb)) $((300 * gb)) yes)
+    [[ "$out" == "ISSUES=1 MSG=YouTube downloads (Pinchflat-NGX) exceed the 100 GB limit"* ]] || { ok=false; echo "  over size: $out"; }
+    out=$(run_youtube_storage_check $((20 * gb)) $((49 * gb)) yes)
+    [[ "$out" == "ISSUES=1 MSG=Media SSD free space is below 50 GB;" ]] || { ok=false; echo "  low free: $out"; }
+    out=$(run_youtube_storage_check 0 $((300 * gb)) no)
+    [[ "$out" == "ISSUES=0 MSG=" ]] || { ok=false; echo "  missing dir: $out"; }
+    out=$(run_youtube_storage_check $((20 * gb)) $((300 * gb)) yes "1OO")
+    [[ "$out" == "ISSUES=1 MSG=YOUTUBE_MAX_GB / MEDIA_MIN_FREE_GB"* ]] || { ok=false; echo "  bad env: $out"; }
+    if $ok; then
+        pass "pipeline-monitor check_youtube_storage: size limit, free-space floor, missing dir and bad thresholds"
+    else
+        fail "pipeline-monitor check_youtube_storage: size limit, free-space floor, missing dir and bad thresholds"
+    fi
+}
+
+test_pipeline_monitor_youtube_storage_alert_text_is_stable() {
+    local gb=1048576 a b
+    # The main section dedupes by hashing ALERT_MESSAGES - a message that
+    # embedded the current size would re-send the same alert every run.
+    a=$(run_youtube_storage_check $((101 * gb)) $((40 * gb)) yes)
+    b=$(run_youtube_storage_check $((180 * gb)) $((12 * gb)) yes)
+    if [ "$a" = "$b" ] && [[ "$a" == "ISSUES=2 "* ]]; then
+        pass "pipeline-monitor check_youtube_storage alert text doesn't change with the measured values (dedupe-safe)"
+    else
+        fail "pipeline-monitor check_youtube_storage alert text doesn't change with the measured values (got '$a' vs '$b')"
+    fi
+}
+
 test_jellyfin_cleanup_skips_series_cleared_by_watched_cleanup() {
     local filter result
     filter=$(awk '/deleted=\$\(echo "\$series" \| jq -c --argjson prev "\$prev_state" --argjson cleared "\$cleared" .$/{f=1; next} f && /^    .\)$/{exit} f' "$REPO_ROOT/scripts/jellyfin-cleanup.sh")
@@ -2271,6 +2373,10 @@ test_queue_cleanup_preair_season_pack_judged_once_by_earliest_episode
 test_watched_cleanup_clear_running_series_marks_then_unmonitors_then_deletes
 test_watched_cleanup_clear_running_series_deletes_nothing_if_mark_fails
 test_watched_cleanup_mark_prunes_expired_entries
+test_watched_cleanup_library_items_skips_youtube_library
+test_watched_cleanup_uses_library_items_with_path_field
+test_pipeline_monitor_youtube_storage_thresholds
+test_pipeline_monitor_youtube_storage_alert_text_is_stable
 test_jellyfin_cleanup_skips_series_cleared_by_watched_cleanup
 test_transmission_cleanup_superseded_detection
 test_transmission_cleanup_radarr_settled_list

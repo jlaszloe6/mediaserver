@@ -7,6 +7,8 @@
 # 3. Primary media mount health (media directories accessible)
 # 4. Sonarr/Radarr connection to Transmission
 # 5. Jellyfin library empty (potential mount issue)
+# 6. YouTube (Pinchflat-NGX) downloads over YOUTUBE_MAX_GB, or the media SSD
+#    below MEDIA_MIN_FREE_GB free - Pinchflat-NGX runs with retention off
 #
 # Sends a single consolidated email if any issues are found.
 # Uses a state file to avoid repeated alerts for the same issue.
@@ -313,6 +315,50 @@ check_jellyfin_library() {
     log "Jellyfin library: ${movie_count} movies, ${series_count} series"
 }
 
+# --- Check 6: YouTube downloads size + media SSD free space ---
+# Pinchflat-NGX runs with retention disabled (deliberate for the pilot), so
+# a followed channel can grow without bound. Alert text deliberately omits
+# the current numbers: the dedupe below hashes ALERT_MESSAGES, and a value
+# that changes every run would re-send the same alert every 30 minutes.
+check_youtube_storage() {
+    log "Checking YouTube downloads and media free space..."
+
+    local youtube_dir="${YOUTUBE_DIR:-/mnt/mediaserver/media/youtube}"
+    local media_mount="${MEDIA_MOUNT:-/mnt/mediaserver}"
+    local max_gb="${YOUTUBE_MAX_GB:-100}" min_free_gb="${MEDIA_MIN_FREE_GB:-50}"
+
+    if ! [[ "$max_gb" =~ ^[0-9]+$ ]] || ! [[ "$min_free_gb" =~ ^[0-9]+$ ]]; then
+        alert "YOUTUBE_MAX_GB / MEDIA_MIN_FREE_GB in .env must be whole numbers of GB"
+        return
+    fi
+
+    if [ -d "$youtube_dir" ]; then
+        local used_kb
+        used_kb=$(timeout 60 du -sk "$youtube_dir" 2>/dev/null | cut -f1) || used_kb=""
+        if [[ "$used_kb" =~ ^[0-9]+$ ]]; then
+            log "YouTube downloads: $((used_kb / 1048576)) GB (limit ${max_gb} GB)"
+            if [ "$used_kb" -gt $((max_gb * 1048576)) ]; then
+                alert "YouTube downloads (Pinchflat-NGX) exceed the ${max_gb} GB limit - prune channels or raise YOUTUBE_MAX_GB"
+            fi
+        else
+            alert "Cannot measure YouTube downloads size: ${youtube_dir}"
+        fi
+    else
+        log "YouTube downloads directory not present yet (${youtube_dir}) - skipping size check"
+    fi
+
+    local free_kb
+    free_kb=$(df -Pk "$media_mount" 2>/dev/null | awk 'NR==2 {print $4}') || free_kb=""
+    if [[ "$free_kb" =~ ^[0-9]+$ ]]; then
+        log "Media SSD free: $((free_kb / 1048576)) GB (minimum ${min_free_gb} GB)"
+        if [ "$free_kb" -lt $((min_free_gb * 1048576)) ]; then
+            alert "Media SSD free space is below ${min_free_gb} GB"
+        fi
+    else
+        alert "Cannot read free space of ${media_mount}"
+    fi
+}
+
 # --- Main ---
 log "=== Pipeline health check ==="
 
@@ -322,6 +368,7 @@ check_stuck_queue "Sonarr" "http://sonarr:8989" "$SONARR_API_KEY"
 check_stuck_queue "Radarr" "http://radarr:7878" "$RADARR_API_KEY"
 check_download_client
 check_jellyfin_library
+check_youtube_storage
 
 if [ "$ISSUES" -gt 0 ]; then
     log "Found ${ISSUES} issue(s)"

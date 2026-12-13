@@ -31,6 +31,8 @@ services:
       - ${MEDIA_ROOT}/media/movies:/movies
       - ${MEDIA_ROOT}/media/tv-guests:/tv-guests
       - ${MEDIA_ROOT}/media/movies-guests:/movies-guests
+      # Pinchflat-NGX YouTube downloads - read-only, Jellyfin only scans them
+      - ${MEDIA_ROOT}/media/youtube:/youtube:ro
     devices:
       - /dev/dri:/dev/dri
     group_add:
@@ -313,6 +315,49 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+
+  pinchflat-ngx:
+    # pinchflat-ngx 2026.11.3 - YouTube channel/playlist/video downloader
+    # (maintained fork of the stalled kieraneglin/pinchflat). LAN-only like
+    # the other acquisition UIs (Sonarr/Radarr/Lidarr), not proxied by Caddy.
+    image: ghcr.io/thebadfella/pinchflat-ngx@sha256:1836ed78d46ea99755316e2cf9e5c401af04431e6fbbac779171ae397f5db717
+    container_name: pinchflat-ngx
+    networks:
+      - mediaserver
+    ports:
+      - "${SERVER_IP:-127.0.0.1}:8945:8945"
+    environment:
+      # Starts as root, prepares /config etc., then permanently drops to
+      # PUID:PGID before migrations and the app itself (2026.11.3+)
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=Europe/Budapest
+      - LOG_LEVEL=info
+      # Required, not optional: with neither Basic Auth nor OIDC configured
+      # the UI and API are fully unauthenticated. `:?` makes compose refuse
+      # to start anything rather than silently run it open.
+      - BASIC_AUTH_USERNAME=${PINCHFLAT_BASIC_AUTH_USERNAME:?set PINCHFLAT_BASIC_AUTH_USERNAME in .env}
+      - BASIC_AUTH_PASSWORD=${PINCHFLAT_BASIC_AUTH_PASSWORD:?set PINCHFLAT_BASIC_AUTH_PASSWORD in .env}
+      # Finish each download outside the library, so jellyfin-scan.sh's
+      # 1-minute scans never pick up a half-written file
+      - DOWNLOAD_STAGING_PATH=/staging
+    volumes:
+      - ./config/pinchflat-ngx:/config
+      - ${MEDIA_ROOT}/media/youtube:/downloads
+      - ${MEDIA_ROOT}/youtube-staging:/staging
+    mem_limit: 1g
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # /healthcheck stays public with Basic Auth enabled
+      test: ["CMD", "curl", "-f", "http://localhost:8945/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
 
   caddy:

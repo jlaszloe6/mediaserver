@@ -86,7 +86,7 @@ if [ "$DRY_RUN" = true ]; then
     done
     log ""
     log "SQLite snapshots (via mounted configs):"
-    for svc in sonarr radarr prowlarr jellyfin; do
+    for svc in sonarr radarr prowlarr jellyfin pinchflat-ngx; do
         echo "  - $svc"
     done
     echo "  - statuspage (direct, via cron sqlite3)"
@@ -154,6 +154,23 @@ if [ -f "$JELLYFIN_DB" ]; then
 else
     warn "jellyfin: database not found"
     echo "sqlite_backup: jellyfin SKIPPED" >> "$MANIFEST"
+fi
+
+# Pinchflat-NGX — SQLite in WAL mode, so a plain tar of the live file alone
+# could be inconsistent; .secret_key_base next to it rides along in the tar
+PINCHFLAT_DB="/config/all-configs/pinchflat-ngx/db/pinchflat.db"
+if [ -f "$PINCHFLAT_DB" ]; then
+    if sqlite3 "$PINCHFLAT_DB" ".backup '$STAGING/pinchflat-ngx.db.backup'" 2>/dev/null; then
+        log "  pinchflat-ngx: sqlite3 .backup OK"
+        echo "sqlite_backup: pinchflat-ngx OK" >> "$MANIFEST"
+    else
+        warn "pinchflat-ngx: sqlite3 .backup failed, falling back to file copy"
+        cp "$PINCHFLAT_DB" "$STAGING/pinchflat-ngx.db.backup"
+        echo "sqlite_backup: pinchflat-ngx FALLBACK (file copy)" >> "$MANIFEST"
+    fi
+else
+    warn "pinchflat-ngx: database not found"
+    echo "sqlite_backup: pinchflat-ngx SKIPPED" >> "$MANIFEST"
 fi
 
 # Statuspage — cron container has direct mount + sqlite3

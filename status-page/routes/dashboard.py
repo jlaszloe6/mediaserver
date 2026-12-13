@@ -11,8 +11,9 @@ from auth import is_admin, login_required
 from config import (
     API_TIMEOUT, AUDIOBOOKSHELF_KEY, AUDIOBOOKSHELF_URL, BAZARR_URL,
     HNR_HOURS, JELLYFIN_API_KEY, JELLYFIN_URL, LIDARR_URL, NAVIDROME_URL,
-    PROWLARR_KEY, PROWLARR_URL, RADARR_KEY, RADARR_URL, SEERR_API_KEY, SEERR_URL,
-    SERVER_NAME, SONARR_KEY, SONARR_URL, TRANSMISSION_URL,
+    PINCHFLAT_URL, PROWLARR_KEY, PROWLARR_URL, RADARR_KEY, RADARR_URL,
+    SEERR_API_KEY, SEERR_URL, SERVER_NAME, SONARR_KEY, SONARR_URL,
+    TRANSMISSION_URL,
 )
 from db import get_db, get_guests
 from services.automation import fetch_backup_status, fetch_cron_status
@@ -42,6 +43,8 @@ def fetch_service_health():
         ("Lidarr", f"{LIDARR_URL}/ping"),
         ("Navidrome", f"{NAVIDROME_URL}/"),
         ("Audiobookshelf", f"{AUDIOBOOKSHELF_URL}/healthcheck"),
+        # /healthcheck is the one unauthenticated route with Basic Auth on
+        ("Pinchflat-NGX", f"{PINCHFLAT_URL}/healthcheck"),
     ]
     results = []
     with ThreadPoolExecutor(max_workers=8) as ex:

@@ -331,6 +331,7 @@ restore_db "radarr.db.backup"       "radarr/radarr.db"           "radarr"
 restore_db "prowlarr.db.backup"     "prowlarr/prowlarr.db"       "prowlarr"
 restore_db "jellyfin.db.backup"     "jellyfin/data/data/jellyfin.db"  "jellyfin"
 restore_db "statuspage.db.backup"   "statuspage/statuspage.db"   "statuspage"
+restore_db "pinchflat-ngx.db.backup" "pinchflat-ngx/db/pinchflat.db" "pinchflat-ngx"
 
 # --- Restore SSH deploy keys ---
 
