@@ -8,7 +8,7 @@
 # 4. Sonarr/Radarr connection to Transmission
 # 5. Jellyfin library empty (potential mount issue)
 # 6. YouTube (Pinchflat-NGX) downloads over YOUTUBE_MAX_GB, or the media SSD
-#    below MEDIA_MIN_FREE_GB free - Pinchflat-NGX runs with retention off
+#    below MEDIA_MIN_FREE_GB free (Pinchflat-NGX has no profile-level retention)
 #
 # Sends a single consolidated email if any issues are found.
 # Uses a state file to avoid repeated alerts for the same issue.
@@ -316,8 +316,8 @@ check_jellyfin_library() {
 }
 
 # --- Check 6: YouTube downloads size + media SSD free space ---
-# Pinchflat-NGX runs with retention disabled (deliberate for the pilot), so
-# a followed channel can grow without bound. Alert text deliberately omits
+# Pinchflat-NGX has no profile-level retention (cleanup is a per-source
+# cutoff), so a followed channel without one can grow without bound. Alert text deliberately omits
 # the current numbers: the dedupe below hashes ALERT_MESSAGES, and a value
 # that changes every run would re-send the same alert every 30 minutes.
 check_youtube_storage() {

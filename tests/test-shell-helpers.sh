@@ -2136,8 +2136,8 @@ test_watched_cleanup_uses_library_items_with_path_field() {
     fi
 }
 
-# pipeline-monitor.sh check_youtube_storage (Pinchflat-NGX pilot, retention
-# off). du/df are stubbed as shell functions; sizes are in KB like the real
+# pipeline-monitor.sh check_youtube_storage (Pinchflat-NGX, no profile-level
+# retention). du/df are stubbed as shell functions; sizes are in KB like the real
 # `du -sk` / `df -Pk` output. Runs the real function body out of the script.
 run_youtube_storage_check() {
     # STUB_* names, not used_kb/free_kb: check_youtube_storage declares
