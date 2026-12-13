@@ -49,6 +49,7 @@ Music and audiobooks are separate, simpler pipelines — see [Music & Audiobooks
 | **Lidarr** | Music acquisition | LAN (`:8686`) |
 | **Navidrome** | Music server (Subsonic/OpenSubsonic API) | LAN (`:4533`) + Caddy |
 | **Audiobookshelf** | Audiobook server | LAN (`:13378`) + Caddy |
+| **Pinchflat-NGX** | YouTube channel/playlist downloader into a Jellyfin library (pilot) | LAN (`:8945`), Basic Auth |
 | **Statuspage** | Health dashboard, guest onboarding, alerts | Internal only + Caddy |
 | **Caddy** | Reverse proxy, TLS, GeoIP filter | **Public** (`:443`) |
 | **DuckDNS** | Dynamic DNS updater | Internal only |
@@ -57,7 +58,7 @@ Music and audiobooks are separate, simpler pipelines — see [Music & Audiobooks
 
 Every LAN-bound port is bound to `$SERVER_IP` specifically, not `0.0.0.0` — reachable from the local network, not the internet. Everything else talks over the internal `mediaserver` bridge network by Docker service name. Caddy's `:443` and Transmission's `:51413` (TCP+UDP, deliberately `0.0.0.0` — torrent peer connectivity requires it) are the only ports published to the internet. Only Jellyfin, Seerr, Statuspage, Navidrome, and Audiobookshelf are proxied through Caddy for remote HTTPS access, behind GeoIP filtering.
 
-Sonarr, Radarr, Prowlarr, and Lidarr are deliberately **not** proxied — their admin UIs stay LAN-only. Reach them remotely over a VPN back to the LAN if needed. (Lidarr in particular ships with no authentication enabled by default.)
+Sonarr, Radarr, Prowlarr, Lidarr, and Pinchflat-NGX are deliberately **not** proxied — their admin UIs stay LAN-only. Reach them remotely over a VPN back to the LAN if needed. (Lidarr in particular ships with no authentication enabled by default.)
 
 Full write-up: [Security Model](../../wiki/Security-Model).
 
