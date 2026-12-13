@@ -1046,8 +1046,38 @@ if [ -n "$JELLYFIN_KEY" ]; then
     else
         log_ok "Jellyfin 'YouTube' library already exists"
     fi
+
+    # Custom CSS (scripts/jellyfin-custom.css): clamps long episode overviews
+    # in list views. Only written while Jellyfin has no custom CSS at all, so a
+    # re-run never overwrites CSS someone changed in the dashboard.
+    CSS_FILE="$SCRIPT_DIR/jellyfin-custom.css"
+    branding=$(curl -sf $JHEADERS "$JELLYFIN_URL/System/Configuration/branding" 2>/dev/null || echo "")
+    if [ -z "$branding" ]; then
+        log_err "Failed to read Jellyfin branding config"
+    elif [ ! -r "$CSS_FILE" ]; then
+        log_err "Custom CSS file not found: $CSS_FILE"
+    else
+        current_css=$(jq -r '.CustomCss // ""' <<< "$branding")
+        if [ "$current_css" = "$(cat "$CSS_FILE")" ]; then
+            log_ok "Jellyfin custom CSS already up to date"
+        elif [ -n "$current_css" ]; then
+            log_warn "Jellyfin already has different custom CSS — leaving it; compare with $CSS_FILE by hand"
+        elif $DRY_RUN; then
+            log_info "[DRY RUN] Would set Jellyfin custom CSS from $CSS_FILE"
+        else
+            resp_code=$(jq --rawfile css "$CSS_FILE" '.CustomCss = $css' <<< "$branding" \
+                | curl -s -o /dev/null -w '%{http_code}' -X POST $JHEADERS \
+                    "$JELLYFIN_URL/System/Configuration/branding" \
+                    -H "Content-Type: application/json" --data-binary @-) || true
+            if [ "$resp_code" = "200" ] || [ "$resp_code" = "204" ]; then
+                log_ok "Set Jellyfin custom CSS (clamped episode overviews)"
+            else
+                log_err "Failed to set Jellyfin custom CSS (HTTP $resp_code)"
+            fi
+        fi
+    fi
 else
-    log_warn "JELLYFIN_API_KEY not set — skipping guest and YouTube library creation"
+    log_warn "JELLYFIN_API_KEY not set — skipping guest/YouTube library creation and custom CSS"
 fi
 
 # --- Section 11: Summary ---

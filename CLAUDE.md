@@ -48,6 +48,7 @@ Services: Jellyfin, Transmission, Sonarr, Radarr, Prowlarr, Bazarr, Seerr, Caddy
 - Image: `lscr.io/linuxserver/jellyfin:latest` (supports PUID/PGID)
 - Libraries: TV Shows `/tv`, Movies `/movies`, YouTube `/youtube` (read-only mount of Pinchflat-NGX downloads, see YouTube below)
 - V4L2 hardware transcoding available on ARM, Intel QuickSync on x86
+- Custom CSS (`scripts/jellyfin-custom.css`, live copy in Jellyfin's branding config, `/System/Configuration/branding` → `CustomCss`): clamps `.listItem-overview` in episode lists to ~3 lines with a fade, because full YouTube descriptions put the next video several screens away. Set live 2026-12-13. Applies to every library (CSS can't target one) and only to web-based clients (browser, Jellyfin Media Player, Android mobile app), not native TV apps. `init-setup.sh` writes it only while Jellyfin has no custom CSS at all, so editing the repo file doesn't update a running server - change it in the dashboard (General → Custom CSS code) too
 
 ## Prowlarr Indexers
 - Active indexers: YTS, The Pirate Bay, LimeTorrents, Knaben, nCore

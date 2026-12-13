@@ -1,0 +1,21 @@
+/* Jellyfin custom CSS (Dashboard -> General -> Custom CSS code).
+ * Applied by init-setup.sh on fresh installs; the live copy is Jellyfin's own
+ * branding config, so edits here do not reach a running server by themselves.
+ *
+ * Episode lists show each item's full overview. Pinchflat-NGX fills that with
+ * the whole YouTube description (links, playlists, disclaimers), so the next
+ * video was several screens away. Clamp it to ~3 lines with a fade; the full
+ * text stays on the item's own details page. Applies to every library (CSS
+ * can't target one) and only to web-based clients, not native TV apps. */
+.listItem-overview {
+  max-height: 4.5em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+          mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+/* Descriptions use markdown-style headings and rules; keep them line-sized */
+.listItem-overview h1, .listItem-overview h2, .listItem-overview hr {
+  font-size: inherit;
+  margin: 0;
+  border: 0;
+}
