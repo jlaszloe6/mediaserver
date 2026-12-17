@@ -989,6 +989,26 @@ test_ebook_pipeline_libraries_fetch_has_timeouts() {
     fi
 }
 
+test_ebook_pipeline_unsafe_torrent_name() {
+    local func_src name bad=""
+    func_src=$(extract_bash_function "is_unsafe_torrent_name" "$REPO_ROOT/scripts/ebook-pipeline.sh")
+    eval "$func_src"
+
+    for name in "" "." ".." "../x" "a/b" "x/.." "/abs"; do
+        is_unsafe_torrent_name "$name" || bad+=" accepted:'$name'"
+    done
+    for name in "Állatorvosi pályam kezdéten... (James Herriot) (Z-Library).epub" \
+                "Book..epub" "...And Then There Were None" "..hidden" "plain.epub"; do
+        is_unsafe_torrent_name "$name" && bad+=" rejected:'$name'"
+    done
+
+    if [ -z "$bad" ]; then
+        pass "is_unsafe_torrent_name rejects only empty/./../slash names, not ellipses"
+    else
+        fail "is_unsafe_torrent_name rejects only empty/./../slash names, not ellipses ($bad)"
+    fi
+}
+
 test_resolve_ebooks_library_id_returns_id_on_success() {
     local func_src output
     func_src=$(extract_bash_function "resolve_ebooks_library_id" "$REPO_ROOT/scripts/ebook-pipeline.sh")
@@ -2335,6 +2355,7 @@ test_caddy_entrypoint_redownloads_when_existing_db_file_is_invalid
 test_caddy_entrypoint_starts_caddy_when_geodb_succeeds
 test_caddy_entrypoint_refuses_caddy_if_geodb_reports_success_but_file_missing
 test_ebook_pipeline_libraries_fetch_has_timeouts
+test_ebook_pipeline_unsafe_torrent_name
 test_resolve_ebooks_library_id_returns_id_on_success
 test_resolve_ebooks_library_id_reports_parse_failure_without_aborting_caller
 test_trigger_audiobookshelf_scan_has_timeouts

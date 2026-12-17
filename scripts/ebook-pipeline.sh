@@ -244,6 +244,20 @@ sanitize() {
     echo "$s"
 }
 
+# True when a torrent name can't safely be joined onto $INCOMING_DIR as a
+# single path component. Any "/" is rejected outright, so the only names
+# that can still escape (or collapse onto) the directory are exactly "."
+# and ".." - a ".." *substring* is harmless without a separator. An older
+# `*..*` pattern here rejected ordinary titles ending in an ellipsis
+# ("Állatorvosi pályám kezdetén... (James Herriot).epub", 2026-12-17) and
+# skipped them silently on every run.
+is_unsafe_torrent_name() {
+    case "$1" in
+        ''|.|..|*/*) return 0 ;;
+    esac
+    return 1
+}
+
 if [ -n "$SID" ]; then
     TORRENTS_FILE=$(mktemp)
     trap 'rm -f "$TORRENTS_FILE"' EXIT
@@ -275,12 +289,10 @@ if [ -n "$SID" ]; then
         # file was dropped in the watch folder) - reject anything that could
         # escape $INCOMING_DIR when joined into a path, rather than trusting
         # it just because it came back from Transmission's own API.
-        case "$tname" in
-            */*|*..*)
-                log "  WARN: torrent name '$tname' contains a path separator or '..' - skipping"
-                continue
-                ;;
-        esac
+        if is_unsafe_torrent_name "$tname"; then
+            log "  WARN: torrent name '$tname' is unsafe as a path component (empty, '.', '..' or contains '/') - skipping"
+            continue
+        fi
 
         search_root="$INCOMING_DIR/$tname"
         if [ ! -e "$search_root" ]; then
